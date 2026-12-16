@@ -5,6 +5,8 @@ import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
+import 'package:collection/collection.dart';
+import 'package:trios/launcher/launcher.dart';
 import 'package:trios/mod_manager/mod_manager_logic.dart';
 import 'package:trios/mod_manager/version_checker.dart';
 import 'package:trios/models/mod.dart';
@@ -158,8 +160,12 @@ class DeepLinkHandler extends Notifier<void> {
   void handleUriString(String rawUri, {DownloadSourceHint? sourceHint}) {
     if (sourceHint != null) {
       final request = parseDeepLink(trilinkToDeepLinkUri(rawUri) ?? rawUri);
-      if (request != null && request.dependencies.isEmpty) {
-        _pendingSourceHints[request.mainMod.url.toString()] = sourceHint;
+      final mainMod = request?.mainMod;
+      if (request != null &&
+          request.action == DeepLinkAction.install &&
+          mainMod != null &&
+          request.dependencies.isEmpty) {
+        _pendingSourceHints[mainMod.url.toString()] = sourceHint;
       }
     }
     _onUri(rawUri);
@@ -214,9 +220,28 @@ class DeepLinkHandler extends Notifier<void> {
         final requests = uris
             .map(parseDeepLink)
             .whereType<DeepLinkRequest>()
-            .where((r) => r.action == DeepLinkAction.install)
             .toList();
         if (requests.isEmpty) continue;
+
+        // Programmatic hooks (launch / enable) run immediately; install keeps
+        // the existing confirm/download batching below.
+        for (final request in requests.where(
+          (r) => r.action != DeepLinkAction.install,
+        )) {
+          switch (request.action) {
+            case DeepLinkAction.launch:
+              await _handleLaunch();
+            case DeepLinkAction.enable:
+              await _handleEnable(request.modId!);
+            case DeepLinkAction.install:
+              break;
+          }
+        }
+
+        final installRequests = requests
+            .where((r) => r.action == DeepLinkAction.install)
+            .toList();
+        if (installRequests.isEmpty) continue;
 
         // Guards (cheap; re-checked per batch).
         if (ref.read(AppState.isGameRunning).value == true) {
@@ -236,16 +261,19 @@ class DeepLinkHandler extends Notifier<void> {
         // are deps. Skip URLs already shown this session (no duplicate rows);
         // a primary wins over a dependency.
         final batchPrimaryUrls = <String>{
-          for (final r in requests) r.mainMod.url.toString(),
+          for (final r in installRequests)
+            if (r.mainMod != null) r.mainMod!.url.toString(),
         };
         final newPrimaries = <DeepLinkModEntry>[];
         final newDeps = <DeepLinkModEntry>[];
-        for (final r in requests) {
-          if (_sessionSeenUrls.add(r.mainMod.url.toString())) {
-            newPrimaries.add(r.mainMod);
+        for (final r in installRequests) {
+          final mainMod = r.mainMod;
+          if (mainMod == null) continue;
+          if (_sessionSeenUrls.add(mainMod.url.toString())) {
+            newPrimaries.add(mainMod);
           }
         }
-        for (final r in requests) {
+        for (final r in installRequests) {
           for (final dep in r.dependencies) {
             final key = dep.url.toString();
             if (batchPrimaryUrls.contains(key)) continue;
@@ -330,6 +358,76 @@ class DeepLinkHandler extends Notifier<void> {
 
       // Links that arrived after the dialog closed start a fresh session.
       if (_queuedUris.isNotEmpty) Future.microtask(_drainAndProcess);
+    }
+  }
+
+  /// Launch Starsector via TriOS's normal programmatic launch path (no UI
+  /// precheck dialog). Honors enableDirectLaunch / custom exe settings and
+  /// whatever is currently in enabled_mods.json (active profile already applied).
+  Future<void> _handleLaunch() async {
+    if (ref.read(AppState.isGameRunning).value == true) {
+      Fimber.w('Deep link launch skipped: game is already running.');
+      _showError('Starsector is already running.');
+      return;
+    }
+    if (ref.read(AppState.gameFolder).value == null) {
+      Fimber.w('Deep link launch blocked: game folder not configured.');
+      _showError(
+        'Please configure your Starsector game directory before launching via links.',
+      );
+      return;
+    }
+    try {
+      await _ensureModsLoaded();
+      Fimber.i('Deep link launch: starting game via TriOS launch path.');
+      LauncherButton.launchGameProgrammatic(ref);
+    } catch (e, st) {
+      Fimber.e('Deep link launch failed: $e', ex: e, stacktrace: st);
+      _showError('Failed to launch Starsector: $e');
+    }
+  }
+
+  /// Enable an installed mod by mod_info id using the normal variant enable path.
+  Future<void> _handleEnable(String modId) async {
+    try {
+      await _ensureModsLoaded();
+      if (ref.read(AppState.modsFolder).value == null) {
+        Fimber.w('Deep link enable blocked: mods folder not configured.');
+        _showError(
+          'Please configure your Starsector game directory before enabling mods via links.',
+        );
+        return;
+      }
+
+      final mods = ref.read(AppState.mods);
+      final mod = mods.firstWhereOrNull((m) => m.id == modId);
+      if (mod == null) {
+        Fimber.w('Deep link enable: mod not installed: $modId');
+        _showError('Mod "$modId" is not installed.');
+        return;
+      }
+
+      if (mod.isEnabledInGame && mod.hasEnabledVariant) {
+        Fimber.i('Deep link enable: $modId already enabled.');
+        return;
+      }
+
+      final variant = mod.findHighestVersion;
+      if (variant == null) {
+        Fimber.w('Deep link enable: no variant for $modId');
+        _showError('Mod "$modId" has no installed variants.');
+        return;
+      }
+
+      Fimber.i(
+        'Deep link enable: enabling $modId variant ${variant.smolId}.',
+      );
+      await ref
+          .read(modManager.notifier)
+          .changeActiveModVariant(mod, variant);
+    } catch (e, st) {
+      Fimber.e('Deep link enable failed: $e', ex: e, stacktrace: st);
+      _showError('Failed to enable mod "$modId": $e');
     }
   }
 

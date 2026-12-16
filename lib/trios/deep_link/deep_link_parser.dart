@@ -1,10 +1,15 @@
 /// Parsing logic for `starsector-mod://` deep link URIs.
 ///
-/// Format: `starsector-mod://install?mod=<entry>[&dep=<entry>...]`
+/// Supported hosts (action verbs):
+/// - `starsector-mod://install?mod=<entry>[&dep=<entry>...]`
+/// - `starsector-mod://launch` — start the game via TriOS's normal launch path
+/// - `starsector-mod://enable?id=<mod_info.id>` — enable an installed mod by id
+///
+/// Install query params:
 /// - `mod`: the main mod (required).
 /// - `dep`: a dependency (optional, repeatable).
 ///
-/// Each `<entry>` value is one of two forms (auto-detected):
+/// Each install `<entry>` value is one of two forms (auto-detected):
 /// - a bare URL — `https://.../Mod.version` (or a direct archive URL); or
 /// - a JSON object —
 ///   `{"url":"https://.../Mod.version","id":"mod_id","version":"1.2.3"}`, where
@@ -29,18 +34,24 @@ const deepLinkScheme = 'starsector-mod';
 /// Parsed result of a `starsector-mod://` URI.
 class DeepLinkRequest {
   final DeepLinkAction action;
-  final DeepLinkModEntry mainMod;
+
+  /// Required for [DeepLinkAction.install]; null for launch/enable.
+  final DeepLinkModEntry? mainMod;
   final List<DeepLinkModEntry> dependencies;
+
+  /// Required for [DeepLinkAction.enable] (`id` query param).
+  final String? modId;
 
   const DeepLinkRequest({
     required this.action,
-    required this.mainMod,
+    this.mainMod,
     this.dependencies = const [],
+    this.modId,
   });
 
   @override
   String toString() =>
-      'DeepLinkRequest(action: $action, mainMod: $mainMod, deps: ${dependencies.length})';
+      'DeepLinkRequest(action: $action, mainMod: $mainMod, deps: ${dependencies.length}, modId: $modId)';
 }
 
 /// A single mod entry (either the main mod or a dependency).
@@ -77,7 +88,16 @@ class DeepLinkModEntry {
       '${modVersion != null ? ', v$modVersion' : ''})';
 }
 
-enum DeepLinkAction { install }
+enum DeepLinkAction {
+  /// Download/install a mod (existing TriLink / install flow).
+  install,
+
+  /// Launch Starsector using TriOS settings (direct launch flag, exe paths).
+  launch,
+
+  /// Enable an already-installed mod by `mod_info.json` id.
+  enable,
+}
 
 /// How to interpret the URL.
 enum DeepLinkModSource {
@@ -113,28 +133,41 @@ DeepLinkRequest? parseDeepLink(String rawUri) {
   if (uri == null) return null;
   if (uri.scheme != deepLinkScheme) return null;
 
-  // The "host" in `starsector-mod://install?...` is "install".
+  // The "host" in `starsector-mod://install?...` is the action verb.
   final action = switch (uri.host.toLowerCase()) {
     'install' => DeepLinkAction.install,
+    'launch' => DeepLinkAction.launch,
+    'enable' => DeepLinkAction.enable,
     _ => null,
   };
   if (action == null) return null;
 
-  // Parse the main mod (required).
-  final mainMod = _parseEntry(uri.queryParameters['mod'] ?? '');
-  if (mainMod == null) return null;
+  switch (action) {
+    case DeepLinkAction.launch:
+      return const DeepLinkRequest(action: DeepLinkAction.launch);
 
-  // Parse dependencies (repeated `dep` params; skip any that don't parse).
-  final dependencies = (uri.queryParametersAll['dep'] ?? [])
-      .map(_parseEntry)
-      .whereType<DeepLinkModEntry>()
-      .toList();
+    case DeepLinkAction.enable:
+      final id = (uri.queryParameters['id'] ?? '').trim();
+      if (id.isEmpty) return null;
+      return DeepLinkRequest(action: DeepLinkAction.enable, modId: id);
 
-  return DeepLinkRequest(
-    action: action,
-    mainMod: mainMod,
-    dependencies: dependencies,
-  );
+    case DeepLinkAction.install:
+      // Parse the main mod (required).
+      final mainMod = _parseEntry(uri.queryParameters['mod'] ?? '');
+      if (mainMod == null) return null;
+
+      // Parse dependencies (repeated `dep` params; skip any that don't parse).
+      final dependencies = (uri.queryParametersAll['dep'] ?? [])
+          .map(_parseEntry)
+          .whereType<DeepLinkModEntry>()
+          .toList();
+
+      return DeepLinkRequest(
+        action: action,
+        mainMod: mainMod,
+        dependencies: dependencies,
+      );
+  }
 }
 
 /// Parses one `mod`/`dep` value into an entry, or null if invalid.

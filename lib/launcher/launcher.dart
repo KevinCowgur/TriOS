@@ -322,9 +322,24 @@ class LauncherButton extends HookConsumerWidget {
   }
 
   static void _launchGameWithoutPrecheck(WidgetRef ref) {
+    launchGameProgrammatic(ref);
+  }
+
+  /// Launch Starsector the same way the Launch button does after prechecks
+  /// pass (or when the user chooses "Launch anyway") — no dialogs.
+  ///
+  /// Honors `useCustomGameExePath` and, for the vanilla path,
+  /// `enableDirectLaunch`. Safe to call from non-widget code (e.g. deep links)
+  /// because it only needs [Ref.read].
+  static void launchGameProgrammatic(Ref ref) {
     if (ref.read(appSettings.select((s) => s.useCustomGameExePath))) {
+      final gameFolder = ref.read(AppState.gameFolder).value;
+      if (gameFolder == null) {
+        Fimber.e('Game path not set; cannot launch');
+        return;
+      }
       launchGameUsingLauncher(
-        ref.read(AppState.gameFolder).value!,
+        gameFolder,
         customExePath: ref.read(AppState.gameExecutable).value,
       );
     } else {
@@ -509,7 +524,7 @@ class LauncherButton extends HookConsumerWidget {
   }
 
   // TODO: mac and linux
-  static launchGameVanilla(WidgetRef ref) async {
+  static launchGameVanilla(Ref ref) async {
     // Starsector folder
     var gamePath = ref.read(AppState.gameFolder).value;
     final gameCorePath = ref.read(AppState.gameCoreFolder).value;

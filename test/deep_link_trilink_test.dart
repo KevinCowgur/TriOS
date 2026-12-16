@@ -17,7 +17,7 @@ void main() {
       final request = parseDeepLink(deepLink!);
       expect(request, isNotNull);
       expect(request!.action, DeepLinkAction.install);
-      expect(request.mainMod.url.toString(), 'https://a.com/Mod.version');
+      expect(request.mainMod!.url.toString(), 'https://a.com/Mod.version');
       expect(request.dependencies.single.url.toString(),
           'https://b.com/Dep.version');
     });
@@ -28,7 +28,7 @@ void main() {
         '?mod=https%3A%2F%2Fa.com%2FMod.version',
       );
       final request = parseDeepLink(deepLink!);
-      expect(request!.mainMod.url.toString(), 'https://a.com/Mod.version');
+      expect(request!.mainMod!.url.toString(), 'https://a.com/Mod.version');
     });
 
     test('returns null for a non-trilink URL', () {
