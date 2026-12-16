@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_color/flutter_color.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/misc.dart' show ProviderListenable;
 import 'package:plist_parser/plist_parser.dart';
 import 'package:trios/mod_manager/mod_manager_logic.dart';
 import 'package:trios/models/launch_settings.dart';
@@ -322,7 +323,8 @@ class LauncherButton extends HookConsumerWidget {
   }
 
   static void _launchGameWithoutPrecheck(WidgetRef ref) {
-    launchGameProgrammatic(ref);
+    // Riverpod 3: WidgetRef is not a Ref; share logic via .read only.
+    launchGameProgrammaticRead(ref.read);
   }
 
   /// Launch Starsector the same way the Launch button does after prechecks
@@ -332,18 +334,25 @@ class LauncherButton extends HookConsumerWidget {
   /// `enableDirectLaunch`. Safe to call from non-widget code (e.g. deep links)
   /// because it only needs [Ref.read].
   static void launchGameProgrammatic(Ref ref) {
-    if (ref.read(appSettings.select((s) => s.useCustomGameExePath))) {
-      final gameFolder = ref.read(AppState.gameFolder).value;
+    launchGameProgrammaticRead(ref.read);
+  }
+
+  /// Shared launch path for both [WidgetRef] (UI) and [Ref] (deep links).
+  static void launchGameProgrammaticRead(
+    T Function<T>(ProviderListenable<T> provider) read,
+  ) {
+    if (read(appSettings.select((s) => s.useCustomGameExePath))) {
+      final gameFolder = read(AppState.gameFolder).value;
       if (gameFolder == null) {
         Fimber.e('Game path not set; cannot launch');
         return;
       }
       launchGameUsingLauncher(
         gameFolder,
-        customExePath: ref.read(AppState.gameExecutable).value,
+        customExePath: read(AppState.gameExecutable).value,
       );
     } else {
-      launchGameVanilla(ref);
+      launchGameVanillaRead(read);
     }
   }
 
@@ -525,16 +534,22 @@ class LauncherButton extends HookConsumerWidget {
 
   // TODO: mac and linux
   static launchGameVanilla(Ref ref) async {
+    await launchGameVanillaRead(ref.read);
+  }
+
+  static launchGameVanillaRead(
+    T Function<T>(ProviderListenable<T> provider) read,
+  ) async {
     // Starsector folder
-    var gamePath = ref.read(AppState.gameFolder).value;
-    final gameCorePath = ref.read(AppState.gameCoreFolder).value;
+    var gamePath = read(AppState.gameFolder).value;
+    final gameCorePath = read(AppState.gameCoreFolder).value;
 
     if (gamePath == null || gameCorePath == null) {
       Fimber.e('Game path or game core path not set');
       return;
     }
 
-    final useDirectLaunch = ref.read(
+    final useDirectLaunch = read(
       appSettings.select((value) => value.enableDirectLaunch),
     );
 
@@ -544,8 +559,7 @@ class LauncherButton extends HookConsumerWidget {
     }
 
     var javaExe = getJavaExecutable(getJreDir(gamePath));
-    final vmParamsFile = ref
-        .read(vmparamsManagerProvider)
+    final vmParamsFile = read(vmparamsManagerProvider)
         .value
         ?.selectedVmparamsFiles
         .firstOrNull;
@@ -576,7 +590,7 @@ class LauncherButton extends HookConsumerWidget {
         .toList();
 
     LaunchSettings? launchPreferences;
-    final customLaunchPrefs = ref.read(
+    final customLaunchPrefs = read(
       appSettings.select((value) => value.launchSettings),
     );
     var vanillaPrefs = LauncherButton.getStarsectorLaunchPrefs()!
