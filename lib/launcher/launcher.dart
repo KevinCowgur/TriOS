@@ -331,16 +331,24 @@ class LauncherButton extends HookConsumerWidget {
   /// pass (or when the user chooses "Launch anyway") — no dialogs.
   ///
   /// Honors `useCustomGameExePath` and, for the vanilla path,
-  /// `enableDirectLaunch`. Safe to call from non-widget code (e.g. deep links)
-  /// because it only needs [Ref.read].
-  static void launchGameProgrammatic(Ref ref) {
-    launchGameProgrammaticRead(ref.read);
+  /// `enableDirectLaunch` (unless [forceDirectLaunch] is true).
+  /// Safe to call from non-widget code (e.g. deep links) because it only
+  /// needs [Ref.read].
+  ///
+  /// When [forceDirectLaunch] is true, the JVM+vmparams path is used for this
+  /// call only — TriOS settings are not persisted (Skip Launcher stays as-is).
+  static void launchGameProgrammatic(
+    Ref ref, {
+    bool forceDirectLaunch = false,
+  }) {
+    launchGameProgrammaticRead(ref.read, forceDirectLaunch: forceDirectLaunch);
   }
 
   /// Shared launch path for both [WidgetRef] (UI) and [Ref] (deep links).
   static void launchGameProgrammaticRead(
-    T Function<T>(ProviderListenable<T> provider) read,
-  ) {
+    T Function<T>(ProviderListenable<T> provider) read, {
+    bool forceDirectLaunch = false,
+  }) {
     if (read(appSettings.select((s) => s.useCustomGameExePath))) {
       final gameFolder = read(AppState.gameFolder).value;
       if (gameFolder == null) {
@@ -352,7 +360,7 @@ class LauncherButton extends HookConsumerWidget {
         customExePath: read(AppState.gameExecutable).value,
       );
     } else {
-      launchGameVanillaRead(read);
+      launchGameVanillaRead(read, forceDirectLaunch: forceDirectLaunch);
     }
   }
 
@@ -533,13 +541,17 @@ class LauncherButton extends HookConsumerWidget {
   }
 
   // TODO: mac and linux
-  static launchGameVanilla(Ref ref) async {
-    await launchGameVanillaRead(ref.read);
+  static launchGameVanilla(
+    Ref ref, {
+    bool forceDirectLaunch = false,
+  }) async {
+    await launchGameVanillaRead(ref.read, forceDirectLaunch: forceDirectLaunch);
   }
 
   static launchGameVanillaRead(
-    T Function<T>(ProviderListenable<T> provider) read,
-  ) async {
+    T Function<T>(ProviderListenable<T> provider) read, {
+    bool forceDirectLaunch = false,
+  }) async {
     // Starsector folder
     var gamePath = read(AppState.gameFolder).value;
     final gameCorePath = read(AppState.gameCoreFolder).value;
@@ -549,9 +561,17 @@ class LauncherButton extends HookConsumerWidget {
       return;
     }
 
-    final useDirectLaunch = read(
+    final settingDirectLaunch = read(
       appSettings.select((value) => value.enableDirectLaunch),
     );
+    final useDirectLaunch = forceDirectLaunch || settingDirectLaunch;
+
+    if (forceDirectLaunch && !settingDirectLaunch) {
+      Fimber.i(
+        'Programmatic launch: temporary Skip Launcher (enableDirectLaunch) '
+        'override for this call; settings not persisted.',
+      );
+    }
 
     if (!useDirectLaunch) {
       launchGameUsingLauncher(gamePath);

@@ -13,7 +13,7 @@ Call a dialog-free helper equivalent to “Launch anyway”:
 1. Refuse if game already running or game folder unset.
 2. Wait for settings/mods to settle (same wait as install).
 3. `useCustomGameExePath` → `launchGameUsingLauncher`; else `launchGameVanilla`
-   (honors `enableDirectLaunch`).
+   (temporary `forceDirectLaunch` for the call; does not persist the setting).
 
 Does not re-apply the active mod profile; the on-disk enabled list is authoritative
 at launch time (same as the Launch button).

@@ -2,7 +2,8 @@
 ///
 /// Supported hosts (action verbs):
 /// - `starsector-mod://install?mod=<entry>[&dep=<entry>...]`
-/// - `starsector-mod://launch` — start the game via TriOS's normal launch path
+/// - `starsector-mod://launch` — start the game via TriOS's launch path with a
+///   temporary Skip Launcher (`enableDirectLaunch`) override for that call
 /// - `starsector-mod://enable?id=<mod_info.id>` — enable an installed mod by id
 ///
 /// Install query params:

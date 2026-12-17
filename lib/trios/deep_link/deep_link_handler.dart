@@ -362,8 +362,10 @@ class DeepLinkHandler extends Notifier<void> {
   }
 
   /// Launch Starsector via TriOS's normal programmatic launch path (no UI
-  /// precheck dialog). Honors enableDirectLaunch / custom exe settings and
-  /// whatever is currently in enabled_mods.json (active profile already applied).
+  /// precheck dialog). Uses a temporary Skip Launcher (`enableDirectLaunch`)
+  /// override for this call so automation does not depend on the UI toggle;
+  /// settings are not persisted. Still honors custom exe and current
+  /// enabled_mods.json (active profile already applied).
   Future<void> _handleLaunch() async {
     if (ref.read(AppState.isGameRunning).value == true) {
       Fimber.w('Deep link launch skipped: game is already running.');
@@ -379,8 +381,11 @@ class DeepLinkHandler extends Notifier<void> {
     }
     try {
       await _ensureModsLoaded();
-      Fimber.i('Deep link launch: starting game via TriOS launch path.');
-      LauncherButton.launchGameProgrammatic(ref);
+      Fimber.i(
+        'Deep link launch: starting game via TriOS launch path '
+        '(forceDirectLaunch=true for this call).',
+      );
+      LauncherButton.launchGameProgrammatic(ref, forceDirectLaunch: true);
     } catch (e, st) {
       Fimber.e('Deep link launch failed: $e', ex: e, stacktrace: st);
       _showError('Failed to launch Starsector: $e');
